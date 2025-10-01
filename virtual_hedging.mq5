@@ -1,0 +1,215 @@
+
+double first_step_orders_lot_size = 0.5;
+double second_step_orders_lot_size = 0.9;
+double third_step_orders_lot_size = 1.35;
+
+int accounts_step[100]; 
+double accounts_money[100];                         // initial deposit per account (10k$)
+double accounts_prop_pnl_percent[100];              // how many percentage prop firm account associated with real account lost or win (1%  is 1$)
+ulong accounts_position_ticket[100];                // account's current order
+double accounts_position_enter_price[100];          // price of last position enter
+datetime accounts_last_order_time[100];             // account's last order time (we will open possition only if 20 hours passed since last possition)
+
+int count_first_step_fail_accounts = 0;
+int count_second_step_fail_accounts = 0;
+int count_third_step_fail_accounts = 0;
+int count_third_step_payout_accounts = 0;
+
+
+datetime last_order_time = TimeCurrent();
+ENUM_ORDER_TYPE last_order_type = ORDER_TYPE_BUY;
+
+
+int OnInit() {
+   datetime yesterday = TimeCurrent() - 86400;
+   
+   for (int i = 0; i < 100; i++) {        // initialize accounts info
+      accounts_step[i] = 1;
+      accounts_money[i] = 10000.0;
+      accounts_position_ticket[i] = 0;
+      accounts_position_enter_price[i] = 0.0;
+      accounts_prop_pnl_percent[i] = 0.0;
+      accounts_last_order_time[i] = yesterday;
+   }
+   
+   return INIT_SUCCEEDED;
+}
+
+
+void OnTick(void) {
+   if (                                            
+      is_trading_time() &&                         // open new order only if it is trading time (from around 8 to 18) 
+      is_two_minutes_past_from(last_order_time)    // and only if two minutes past from last order
+   ) {
+      for (int i = 0; i < 100; i++) {           // iterate through accounts untill first available for opening an order account is found
+         if (
+            accounts_step[i] > 0 &&                                     // open order if account is not passed to payout (after step 3 comes step 0)
+            accounts_position_ticket[i] == 0 &&                         // and if there is not active order (open possition) for that account
+            is_twenty_hours_pased_from(accounts_last_order_time[i])     // and twenty hours past from last order
+         ) {
+            MqlTradeRequest trade_request = {};
+            MqlTradeResult  trade_result = {};
+            
+            trade_request.action = TRADE_ACTION_DEAL;
+            trade_request.magic = 111111;       // don't know what for
+            trade_request.symbol = "XAUUSD";
+            trade_request.deviation = 80;
+            trade_request.type_filling = ORDER_FILLING_FOK;
+            
+            if (last_order_type == ORDER_TYPE_BUY) {        // if last order was buy then next should be sell
+               trade_request.type = ORDER_TYPE_SELL;
+               last_order_type = ORDER_TYPE_SELL;
+            } else {
+               trade_request.type = ORDER_TYPE_BUY;
+               last_order_type = ORDER_TYPE_BUY;  
+            }
+            
+            if (accounts_step[i] == 1) {
+               trade_request.volume = first_step_orders_lot_size;
+            } else if (accounts_step[i] == 2) {
+               trade_request.volume = second_step_orders_lot_size;
+            } else if (accounts_step[i] == 3) {
+               trade_request.volume = third_step_orders_lot_size;
+            }
+            
+            if (OrderSend(trade_request, trade_result)) {         // open an order and then modify stop loss and take profit
+               
+               accounts_position_ticket[i] = trade_result.order;
+               accounts_position_enter_price[i] = trade_result.price;
+               accounts_last_order_time[i] = TimeCurrent();
+               last_order_time = TimeCurrent();
+
+               double sl = get_stop_loss(trade_result.price, trade_request.type, accounts_prop_pnl_percent[i]);
+               double tp = get_take_profit(trade_result.price, trade_request.type, accounts_prop_pnl_percent[i], accounts_step[i]);
+               
+               Print("---------");
+               Print("enter price: ", trade_result.price);
+               Print("stop loss: ", sl);
+               Print("take profit: ", tp);
+               Print("---------");
+               
+               ZeroMemory(trade_request);
+               ZeroMemory(trade_result);
+               
+               trade_request.action = TRADE_ACTION_SLTP;
+               trade_request.position = accounts_position_ticket[i];
+               trade_request.symbol = "XAUUSD";
+               trade_request.magic = 111111;       // don't know what for
+               trade_request.sl = sl;
+               trade_request.tp = tp;
+               
+               if (OrderSend(trade_request, trade_result)) {       // modify stop loss and take profit of order
+                  Print("successfully modified stop loss and take profit");
+               }
+       
+               return;
+            }
+         }
+      }
+   }
+}
+
+void OnTradeTransaction(
+   const MqlTradeTransaction &trans,
+   const MqlTradeRequest &request,
+   const MqlTradeResult &result
+) {
+   // use happy path technique
+   if (trans.type != TRADE_TRANSACTION_DEAL_ADD) {
+      return;
+   }
+   
+   ulong deal_ticket = trans.deal;  
+   if (!HistoryDealSelect(deal_ticket)) {
+      return;
+   }
+         
+   long deal_reason = HistoryDealGetInteger(deal_ticket, DEAL_REASON);
+   if (deal_reason != DEAL_REASON_SL && deal_reason != DEAL_REASON_TP) {
+      return;
+   }
+   
+   int account_index = get_account_index_by_position_ticket(trans.order);        
+   if (account_index == -1) {
+      Print("Error: no accound found that beat sl or tp");
+      return;
+   }
+   
+   // trans.price - sl or tl beat price
+   // (ENUM_ORDER_TYPE)request.type == ORDER_TYPE_SELL - check if order was sell 
+   
+   // calculate profit or loss and adjust data
+}
+
+
+bool is_trading_time() {               // returns true if current time is between specified day hours (by utc +3)
+   MqlDateTime tm;
+   TimeCurrent(tm);
+   
+   if (tm.hour > 8 && tm.hour < 19) {
+      return true;
+   }
+   return false;
+}
+
+
+bool is_two_minutes_past_from(datetime time) {        // returns true if two minutes past from passed datetime
+   if ((TimeCurrent() - time) > 120) {
+      return true;
+   }
+   return false;
+}
+
+
+bool is_twenty_hours_pased_from(datetime time) {        // returns true if twenty_hours past from passed datetime
+   if ((TimeCurrent() - time) > 72000) {
+      return true;
+   }
+   return false;
+}
+
+
+double get_stop_loss(double deal_prince, ENUM_ORDER_TYPE order_type, double prop_pnl_percent) {
+   double dollars_away_from_deal_price = 4.0;
+   if (prop_pnl_percent < -6.0) {                              // normally stop loss is 4%, but if we already lost more than 6% in prop, then stop loss is less than 4%
+      dollars_away_from_deal_price = 10 + prop_pnl_percent;
+   }
+   
+   if (order_type == ORDER_TYPE_BUY) {
+      return deal_prince - dollars_away_from_deal_price;
+   }
+   return deal_prince + dollars_away_from_deal_price;
+}
+
+
+double get_take_profit(double deal_prince, ENUM_ORDER_TYPE order_type, double prop_pnl_percent, int account_step) {
+   double maximum_required_profit = 0.0;
+   if (account_step == 1) {
+      maximum_required_profit = 8.0;
+   } else if (account_step == 2) {
+      maximum_required_profit = 5.0;
+   } else if (account_step == 3) {
+      maximum_required_profit = 5.0;
+   }
+   
+   if (prop_pnl_percent > maximum_required_profit) {
+      Print("error: maximum required profit level is reached");
+      return 0.0;
+   }
+   
+   if (order_type == ORDER_TYPE_BUY) {
+      return deal_prince + (maximum_required_profit - prop_pnl_percent);
+   }
+   return deal_prince - (maximum_required_profit - prop_pnl_percent);
+}
+
+
+int get_account_index_by_position_ticket(ulong position_ticket) {
+   for (int i = 0; i < 100; i++) {
+      if (accounts_position_ticket[i] == position_ticket) {
+         return i;
+      }
+   }
+   
+   return -1;     // not found
+}
