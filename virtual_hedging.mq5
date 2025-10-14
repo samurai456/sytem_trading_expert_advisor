@@ -56,14 +56,6 @@ void OnTick(void) {
             trade_request.deviation = 80;
             trade_request.type_filling = ORDER_FILLING_FOK;
             
-            if (last_order_type == ORDER_TYPE_BUY) {        // if last order was buy then next should be sell
-               trade_request.type = ORDER_TYPE_SELL;
-               last_order_type = ORDER_TYPE_SELL;
-            } else {
-               trade_request.type = ORDER_TYPE_BUY;
-               last_order_type = ORDER_TYPE_BUY;  
-            }
-            
             if (accounts_step[i] == 1) {
                trade_request.volume = first_step_orders_lot_size;
             } else if (accounts_step[i] == 2) {
@@ -72,15 +64,24 @@ void OnTick(void) {
                trade_request.volume = third_step_orders_lot_size;
             }
             
+            if (last_order_type == ORDER_TYPE_BUY) {        // if last order was buy then next should be sell
+               trade_request.type = ORDER_TYPE_SELL;
+               last_order_type = ORDER_TYPE_SELL;
+            } else {
+               trade_request.type = ORDER_TYPE_BUY;
+               last_order_type = ORDER_TYPE_BUY;  
+            }
+            
             if (OrderSend(trade_request, trade_result)) {         // open an order and then modify stop loss and take profit
+               
+               last_order_time = TimeCurrent();
                
                accounts_position_ticket[i] = trade_result.order;
                accounts_position_enter_price[i] = trade_result.price;
                accounts_last_order_time[i] = TimeCurrent();
-               last_order_time = TimeCurrent();
 
-               double sl = get_stop_loss(trade_result.price, trade_request.type, accounts_prop_pnl_percent[i]);
-               double tp = get_take_profit(trade_result.price, trade_request.type, accounts_prop_pnl_percent[i], accounts_step[i]);
+               double sl = get_stop_loss(trade_result.price, trade_request.type, accounts_prop_pnl_percent[i], accounts_step[i]);
+               double tp = get_take_profit(trade_result.price, trade_request.type, accounts_prop_pnl_percent[i]);
                
                Print("---------");
                Print("enter price: ", trade_result.price);
@@ -129,7 +130,7 @@ void OnTradeTransaction(
       return;
    }
    
-   int account_index = get_account_index_by_position_ticket(trans.order);        
+   int account_index = get_account_index_by_position_ticket(trans.position);
    if (account_index == -1) {
       Print("Error: no accound found that beat sl or tp");
       return;
@@ -139,6 +140,59 @@ void OnTradeTransaction(
    // (ENUM_ORDER_TYPE)request.type == ORDER_TYPE_SELL - check if order was sell 
    
    // calculate profit or loss and adjust data
+   double profit_or_loss = get_profit_or_loss(deal_reason, accounts_position_enter_price[account_index], trans.price);
+  
+   // since in prop accounts 1% is always 1$ prop's PnL percent can be calculated as following
+   accounts_prop_pnl_percent[account_index] = accounts_prop_pnl_percent[account_index] - profit_or_loss;
+   
+   // calculate real account's money according to lot size
+   if (accounts_step[account_index] == 1) {
+      Print((profit_or_loss * (first_step_orders_lot_size * 100.0)), "<<<<<<>>>>>>>");
+      accounts_money[account_index] = accounts_money[account_index] + (profit_or_loss * (first_step_orders_lot_size * 100.0));
+      
+      if (accounts_prop_pnl_percent[account_index] >= 7.98) {
+         accounts_step[account_index] = 2;
+         accounts_prop_pnl_percent[account_index] = 0.0;
+         
+      } else if (accounts_prop_pnl_percent[account_index] <= -9.98) {
+         accounts_step[account_index] = 0;
+         accounts_prop_pnl_percent[account_index] = 0.0;
+         count_first_step_fail_accounts++;
+      }
+      
+   } else if (accounts_step[account_index] == 2) {
+      accounts_money[account_index] = accounts_money[account_index] + (profit_or_loss * (second_step_orders_lot_size * 100.0));
+   
+      if (accounts_prop_pnl_percent[account_index] >= 4.98) {
+         accounts_step[account_index] = 3;
+         accounts_prop_pnl_percent[account_index] = 0.0;
+         
+      } else if (accounts_prop_pnl_percent[account_index] <= -9.98) {
+         accounts_step[account_index] = 0;
+         accounts_prop_pnl_percent[account_index] = 0.0;
+         count_second_step_fail_accounts++;
+      }
+      
+   } else if (accounts_step[account_index] == 3) {
+      accounts_money[account_index] = accounts_money[account_index] + (profit_or_loss * (third_step_orders_lot_size * 100.0));
+   
+      if (accounts_prop_pnl_percent[account_index] >=  4.98) {
+         accounts_step[account_index] = 0;
+         accounts_prop_pnl_percent[account_index] = 0.0;
+         count_third_step_payout_accounts++;
+         
+      } else if (accounts_prop_pnl_percent[account_index] <= -9.98) {
+         accounts_step[account_index] = 0;
+         accounts_prop_pnl_percent[account_index] = 0.0;
+         count_third_step_fail_accounts++;
+      }
+   }
+   
+   // remove current position data because position is closed
+   accounts_position_ticket[account_index] = 0;
+   accounts_position_enter_price[account_index] = 0.0;
+   
+   print_counts_and_money();
 }
 
 
@@ -169,38 +223,35 @@ bool is_twenty_hours_pased_from(datetime time) {        // returns true if twent
 }
 
 
-double get_stop_loss(double deal_prince, ENUM_ORDER_TYPE order_type, double prop_pnl_percent) {
-   double dollars_away_from_deal_price = 4.0;
-   if (prop_pnl_percent < -6.0) {                              // normally stop loss is 4%, but if we already lost more than 6% in prop, then stop loss is less than 4%
-      dollars_away_from_deal_price = 10 + prop_pnl_percent;
+double get_stop_loss(double deal_prince, ENUM_ORDER_TYPE order_type, double prop_pnl_percent, int account_step) {
+   double dollars_away = 0.0;
+   if (account_step == 1) {
+      dollars_away = 8.0;
+   } else if (account_step == 2) {
+      dollars_away = 5.0;
+   } else if (account_step == 3) {
+      dollars_away = 5.0;
    }
    
-   if (order_type == ORDER_TYPE_BUY) {
-      return deal_prince - dollars_away_from_deal_price;
+   dollars_away = dollars_away - prop_pnl_percent;
+   
+   if (order_type == ORDER_TYPE_SELL) {
+      return deal_prince + dollars_away;
    }
-   return deal_prince + dollars_away_from_deal_price;
+   return deal_prince - dollars_away;
 }
 
 
-double get_take_profit(double deal_prince, ENUM_ORDER_TYPE order_type, double prop_pnl_percent, int account_step) {
-   double maximum_required_profit = 0.0;
-   if (account_step == 1) {
-      maximum_required_profit = 8.0;
-   } else if (account_step == 2) {
-      maximum_required_profit = 5.0;
-   } else if (account_step == 3) {
-      maximum_required_profit = 5.0;
+double get_take_profit(double deal_prince, ENUM_ORDER_TYPE order_type, double prop_pnl_percent) {
+   double dollars_away = 2.0;
+   if (prop_pnl_percent < -8.0) {
+      dollars_away = 10.0 + prop_pnl_percent;
    }
    
-   if (prop_pnl_percent > maximum_required_profit) {
-      Print("error: maximum required profit level is reached");
-      return 0.0;
+   if (order_type == ORDER_TYPE_SELL) {
+      return deal_prince - dollars_away;
    }
-   
-   if (order_type == ORDER_TYPE_BUY) {
-      return deal_prince + (maximum_required_profit - prop_pnl_percent);
-   }
-   return deal_prince - (maximum_required_profit - prop_pnl_percent);
+   return deal_prince + dollars_away;
 }
 
 
@@ -212,4 +263,40 @@ int get_account_index_by_position_ticket(ulong position_ticket) {
    }
    
    return -1;     // not found
+}
+
+
+double get_profit_or_loss(long deal_reason, double enter_price, double exit_price) {
+   double min = enter_price;
+   double max = exit_price;
+   if (min > max) {
+      min = exit_price;
+      max = enter_price;
+   }
+   
+   if (deal_reason == DEAL_REASON_TP) {
+      return max - min;
+   } else if (deal_reason == DEAL_REASON_SL) {
+      return min - max;
+   }
+   
+   Print("ERROR: wrong deal reason");
+   return 0.0;
+}
+
+
+void print_counts_and_money() {
+   double money = 0.0;
+   for (int i = 0; i < 100; i++) {
+      money = money + accounts_money[i];
+   }
+   
+   Print("**********");
+   Print("first step fail: ", count_first_step_fail_accounts);
+   Print("Second step fail: ", count_second_step_fail_accounts);
+   Print("Third step fail: ", count_third_step_fail_accounts);
+   Print("Payout: ", count_third_step_payout_accounts);
+   Print("Overall money: ", money);
+   Print("Initial money: 1 000 000");
+   Print("**********");
 }
