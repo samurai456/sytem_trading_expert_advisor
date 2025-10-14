@@ -266,7 +266,6 @@ int get_account_index_by_position_ticket(ulong position_ticket) {
 
 
 double get_profit_or_loss(ENUM_ORDER_TYPE order_type, double enter_price, double exit_price) {
-   Print(enter_price, exit_price);
    if (order_type == ORDER_TYPE_SELL) {
       return enter_price - exit_price;
    }
@@ -280,7 +279,6 @@ void print_counts_and_money() {
    double money = 0.0;
    for (int i = 0; i < 100; i++) {
       money = money + accounts_money[i];
-      Print(accounts_money[i]);
    }
    
    Print("**********");
