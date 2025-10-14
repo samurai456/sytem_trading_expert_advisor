@@ -141,7 +141,7 @@ void OnTradeTransaction(
    
    // calculate profit or loss and adjust data
    double profit_or_loss = get_profit_or_loss((ENUM_ORDER_TYPE)request.type, accounts_position_enter_price[account_index], trans.price);
-   
+  
    // since in prop accounts 1% is always 1$ prop's PnL percent can be calculated as following
    accounts_prop_pnl_percent[account_index] = accounts_prop_pnl_percent[account_index] - profit_or_loss;
    
@@ -149,11 +149,11 @@ void OnTradeTransaction(
    if (accounts_step[account_index] == 1) {
       accounts_money[account_index] = accounts_money[account_index] + (profit_or_loss * (first_step_orders_lot_size * 100.0));
       
-      if (accounts_prop_pnl_percent[account_index] >= 7.9) {
+      if (accounts_prop_pnl_percent[account_index] >= 7.98) {
          accounts_step[account_index] = 2;
          accounts_prop_pnl_percent[account_index] = 0.0;
          
-      } else if (accounts_prop_pnl_percent[account_index] <= -9.9) {
+      } else if (accounts_prop_pnl_percent[account_index] <= -9.98) {
          accounts_step[account_index] = 0;
          accounts_prop_pnl_percent[account_index] = 0.0;
          count_first_step_fail_accounts++;
@@ -162,11 +162,11 @@ void OnTradeTransaction(
    } else if (accounts_step[account_index] == 2) {
       accounts_money[account_index] = accounts_money[account_index] + (profit_or_loss * (second_step_orders_lot_size * 100.0));
    
-      if (accounts_prop_pnl_percent[account_index] >= 4.9) {
+      if (accounts_prop_pnl_percent[account_index] >= 4.98) {
          accounts_step[account_index] = 3;
          accounts_prop_pnl_percent[account_index] = 0.0;
          
-      } else if (accounts_prop_pnl_percent[account_index] <= -9.9) {
+      } else if (accounts_prop_pnl_percent[account_index] <= -9.98) {
          accounts_step[account_index] = 0;
          accounts_prop_pnl_percent[account_index] = 0.0;
          count_second_step_fail_accounts++;
@@ -175,12 +175,12 @@ void OnTradeTransaction(
    } else if (accounts_step[account_index] == 3) {
       accounts_money[account_index] = accounts_money[account_index] + (profit_or_loss * (third_step_orders_lot_size * 100.0));
    
-      if (accounts_prop_pnl_percent[account_index] >=  4.9) {
+      if (accounts_prop_pnl_percent[account_index] >=  4.98) {
          accounts_step[account_index] = 0;
          accounts_prop_pnl_percent[account_index] = 0.0;
          count_third_step_payout_accounts++;
          
-      } else if (accounts_prop_pnl_percent[account_index] <= -9.9) {
+      } else if (accounts_prop_pnl_percent[account_index] <= -9.98) {
          accounts_step[account_index] = 0;
          accounts_prop_pnl_percent[account_index] = 0.0;
          count_third_step_fail_accounts++;
@@ -280,6 +280,7 @@ void print_counts_and_money() {
    double money = 0.0;
    for (int i = 0; i < 100; i++) {
       money = money + accounts_money[i];
+      Print(accounts_money[i]);
    }
    
    Print("**********");
