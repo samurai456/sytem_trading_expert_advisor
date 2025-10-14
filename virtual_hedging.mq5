@@ -55,6 +55,7 @@ void OnTick(void) {
             trade_request.symbol = "XAUUSD";
             trade_request.deviation = 80;
             trade_request.type_filling = ORDER_FILLING_FOK;
+            trade_request.volume = 10.0;
             
             if (last_order_type == ORDER_TYPE_BUY) {        // if last order was buy then next should be sell
                trade_request.type = ORDER_TYPE_SELL;
@@ -62,14 +63,6 @@ void OnTick(void) {
             } else {
                trade_request.type = ORDER_TYPE_BUY;
                last_order_type = ORDER_TYPE_BUY;  
-            }
-            
-            if (accounts_step[i] == 1) {
-               trade_request.volume = first_step_orders_lot_size;
-            } else if (accounts_step[i] == 2) {
-               trade_request.volume = second_step_orders_lot_size;
-            } else if (accounts_step[i] == 3) {
-               trade_request.volume = third_step_orders_lot_size;
             }
             
             if (OrderSend(trade_request, trade_result)) {         // open an order and then modify stop loss and take profit
@@ -129,7 +122,7 @@ void OnTradeTransaction(
       return;
    }
    
-   int account_index = get_account_index_by_position_ticket(trans.order);        
+   int account_index = get_account_index_by_position_ticket(trans.position);
    if (account_index == -1) {
       Print("Error: no accound found that beat sl or tp");
       return;
@@ -139,6 +132,58 @@ void OnTradeTransaction(
    // (ENUM_ORDER_TYPE)request.type == ORDER_TYPE_SELL - check if order was sell 
    
    // calculate profit or loss and adjust data
+   double profit_or_loss = get_profit_or_loss((ENUM_ORDER_TYPE)request.type, accounts_position_enter_price[account_index], trans.price);
+   
+   // since in prop accounts 1% is always 1$ prop's PnL percent can be calculated as following
+   accounts_prop_pnl_percent[account_index] = accounts_prop_pnl_percent[account_index] + profit_or_loss;
+   
+   // calculate real account's money according to lot size
+   if (accounts_step[account_index] == 1) {
+      accounts_money[account_index] = accounts_money[account_index] - (profit_or_loss * (first_step_orders_lot_size * 100.0));
+      
+      if (accounts_prop_pnl_percent[account_index] >= 7.9) {
+         accounts_step[account_index] = 2;
+         accounts_prop_pnl_percent[account_index] = 0.0;
+         
+      } else if (accounts_prop_pnl_percent[account_index] <= -9.9) {
+         accounts_step[account_index] = 0;
+         accounts_prop_pnl_percent[account_index] = 0.0;
+         count_first_step_fail_accounts++;
+      }
+      
+   } else if (accounts_step[account_index] == 2) {
+      accounts_money[account_index] = accounts_money[account_index] - (profit_or_loss * (second_step_orders_lot_size * 100.0));
+   
+      if (accounts_prop_pnl_percent[account_index] >= 4.9) {
+         accounts_step[account_index] = 3;
+         accounts_prop_pnl_percent[account_index] = 0.0;
+         
+      } else if (accounts_prop_pnl_percent[account_index] <= -9.9) {
+         accounts_step[account_index] = 0;
+         accounts_prop_pnl_percent[account_index] = 0.0;
+         count_second_step_fail_accounts++;
+      }
+      
+   } else if (accounts_step[account_index] == 3) {
+      accounts_money[account_index] = accounts_money[account_index] - (profit_or_loss * (third_step_orders_lot_size * 100.0));
+   
+      if (accounts_prop_pnl_percent[account_index] >=  4.9) {
+         accounts_step[account_index] = 0;
+         accounts_prop_pnl_percent[account_index] = 0.0;
+         count_third_step_payout_accounts++;
+         
+      } else if (accounts_prop_pnl_percent[account_index] <= -9.9) {
+         accounts_step[account_index] = 0;
+         accounts_prop_pnl_percent[account_index] = 0.0;
+         count_third_step_fail_accounts++;
+      }
+   }
+   
+   // remove current position data because position is closed
+   accounts_position_ticket[account_index] = 0;
+   accounts_position_enter_price[account_index] = 0.0;
+   
+   print_counts_and_money();
 }
 
 
@@ -212,4 +257,32 @@ int get_account_index_by_position_ticket(ulong position_ticket) {
    }
    
    return -1;     // not found
+}
+
+
+double get_profit_or_loss(ENUM_ORDER_TYPE order_type, double enter_price, double exit_price) {
+   Print(enter_price, exit_price);
+   if (order_type == ORDER_TYPE_SELL) {
+      return enter_price - exit_price;
+   }
+   
+   // order type is buy
+   return exit_price - enter_price;
+}
+
+
+void print_counts_and_money() {
+   double money = 0.0;
+   for (int i = 0; i < 100; i++) {
+      money = money + accounts_money[i];
+   }
+   
+   Print("**********");
+   Print("first step fail: ", count_first_step_fail_accounts);
+   Print("Second step fail: ", count_second_step_fail_accounts);
+   Print("Third step fail: ", count_third_step_fail_accounts);
+   Print("Payout: ", count_third_step_payout_accounts);
+   Print("Overall money: ", money);
+   Print("Initial money: 1 000 000");
+   Print("**********");
 }
