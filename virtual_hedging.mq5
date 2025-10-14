@@ -140,13 +140,14 @@ void OnTradeTransaction(
    // (ENUM_ORDER_TYPE)request.type == ORDER_TYPE_SELL - check if order was sell 
    
    // calculate profit or loss and adjust data
-   double profit_or_loss = get_profit_or_loss((ENUM_ORDER_TYPE)request.type, accounts_position_enter_price[account_index], trans.price);
+   double profit_or_loss = get_profit_or_loss(deal_reason, accounts_position_enter_price[account_index], trans.price);
   
    // since in prop accounts 1% is always 1$ prop's PnL percent can be calculated as following
    accounts_prop_pnl_percent[account_index] = accounts_prop_pnl_percent[account_index] - profit_or_loss;
    
    // calculate real account's money according to lot size
    if (accounts_step[account_index] == 1) {
+      Print((profit_or_loss * (first_step_orders_lot_size * 100.0)), "<<<<<<>>>>>>>");
       accounts_money[account_index] = accounts_money[account_index] + (profit_or_loss * (first_step_orders_lot_size * 100.0));
       
       if (accounts_prop_pnl_percent[account_index] >= 7.98) {
@@ -242,9 +243,9 @@ double get_stop_loss(double deal_prince, ENUM_ORDER_TYPE order_type, double prop
 
 
 double get_take_profit(double deal_prince, ENUM_ORDER_TYPE order_type, double prop_pnl_percent) {
-   double dollars_away = 4.0;
-   if (prop_pnl_percent < -6.0) {
-      dollars_away = 10.0 - prop_pnl_percent;
+   double dollars_away = 2.0;
+   if (prop_pnl_percent < -8.0) {
+      dollars_away = 10.0 + prop_pnl_percent;
    }
    
    if (order_type == ORDER_TYPE_SELL) {
@@ -265,13 +266,22 @@ int get_account_index_by_position_ticket(ulong position_ticket) {
 }
 
 
-double get_profit_or_loss(ENUM_ORDER_TYPE order_type, double enter_price, double exit_price) {
-   if (order_type == ORDER_TYPE_SELL) {
-      return enter_price - exit_price;
+double get_profit_or_loss(long deal_reason, double enter_price, double exit_price) {
+   double min = enter_price;
+   double max = exit_price;
+   if (min > max) {
+      min = exit_price;
+      max = enter_price;
    }
    
-   // order type is buy
-   return exit_price - enter_price;
+   if (deal_reason == DEAL_REASON_TP) {
+      return max - min;
+   } else if (deal_reason == DEAL_REASON_SL) {
+      return min - max;
+   }
+   
+   Print("ERROR: wrong deal reason");
+   return 0.0;
 }
 
 
