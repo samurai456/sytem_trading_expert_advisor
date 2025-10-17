@@ -3,12 +3,12 @@ double first_step_orders_lot_size = 0.5;
 double second_step_orders_lot_size = 0.9;
 double third_step_orders_lot_size = 1.35;
 
-int accounts_step[100]; 
-double accounts_money[100];                         // initial deposit per account (10k$)
-double accounts_prop_pnl_percent[100];              // how many percentage prop firm account associated with real account lost or win (1%  is 1$)
-ulong accounts_position_ticket[100];                // account's current order
-double accounts_position_enter_price[100];          // price of last position enter
-datetime accounts_last_order_time[100];             // account's last order time (we will open possition only if 20 hours passed since last possition)
+int accounts_step[10000]; 
+double accounts_money[10000];                         // initial deposit per account (10k$)
+double accounts_prop_pnl_percent[10000];              // how many percentage prop firm account associated with real account lost or win (1%  is 1$)
+ulong accounts_position_ticket[10000];                // account's current order
+double accounts_position_enter_price[10000];          // price of last position enter
+datetime accounts_last_order_time[10000];             // account's last order time (we will open possition only if 20 hours passed since last possition)
 
 int count_first_step_fail_accounts = 0;
 int count_second_step_fail_accounts = 0;
@@ -23,7 +23,7 @@ ENUM_ORDER_TYPE last_order_type = ORDER_TYPE_BUY;
 int OnInit() {
    datetime yesterday = TimeCurrent() - 86400;
    
-   for (int i = 0; i < 100; i++) {        // initialize accounts info
+   for (int i = 0; i < 10000; i++) {        // initialize accounts info
       accounts_step[i] = 1;
       accounts_money[i] = 10000.0;
       accounts_position_ticket[i] = 0;
@@ -41,7 +41,7 @@ void OnTick(void) {
       is_trading_time() &&                         // open new order only if it is trading time (from around 8 to 18) 
       is_two_minutes_past_from(last_order_time)    // and only if two minutes past from last order
    ) {
-      for (int i = 0; i < 100; i++) {           // iterate through accounts untill first available for opening an order account is found
+      for (int i = 0; i < 10000; i++) {           // iterate through accounts untill first available for opening an order account is found
          if (
             accounts_step[i] > 0 &&                                     // open order if account is not passed to payout (after step 3 comes step 0)
             accounts_position_ticket[i] == 0 &&                         // and if there is not active order (open possition) for that account
@@ -147,7 +147,6 @@ void OnTradeTransaction(
    
    // calculate real account's money according to lot size
    if (accounts_step[account_index] == 1) {
-      Print((profit_or_loss * (first_step_orders_lot_size * 100.0)), "<<<<<<>>>>>>>");
       accounts_money[account_index] = accounts_money[account_index] + (profit_or_loss * (first_step_orders_lot_size * 100.0));
       
       if (accounts_prop_pnl_percent[account_index] >= 7.98) {
@@ -256,7 +255,7 @@ double get_take_profit(double deal_prince, ENUM_ORDER_TYPE order_type, double pr
 
 
 int get_account_index_by_position_ticket(ulong position_ticket) {
-   for (int i = 0; i < 100; i++) {
+   for (int i = 0; i < 10000; i++) {
       if (accounts_position_ticket[i] == position_ticket) {
          return i;
       }
@@ -287,7 +286,7 @@ double get_profit_or_loss(long deal_reason, double enter_price, double exit_pric
 
 void print_counts_and_money() {
    double money = 0.0;
-   for (int i = 0; i < 100; i++) {
+   for (int i = 0; i < 10000; i++) {
       money = money + accounts_money[i];
    }
    
@@ -297,6 +296,6 @@ void print_counts_and_money() {
    Print("Third step fail: ", count_third_step_fail_accounts);
    Print("Payout: ", count_third_step_payout_accounts);
    Print("Overall money: ", money);
-   Print("Initial money: 1 000 000");
+   Print("Initial money: 100 000 000");
    Print("**********");
 }
